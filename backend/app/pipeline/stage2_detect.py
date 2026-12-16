@@ -89,7 +89,7 @@ def _detect_plate_contours(
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 3))
     closed = cv2.morphologyEx(edges, cv2.MORPH_CLOSE, kernel, iterations=2)
 
-    contours, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    contours, _ = cv2.findContours(closed, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
     candidates: List[Tuple[Tuple[int, int, int, int], float, str]] = []
 
     for cnt in contours:
@@ -100,7 +100,7 @@ def _detect_plate_contours(
         if not (2.0 <= aspect <= 6.2):
             continue
         area_ratio = (w * h) / float(w_roi * h_roi)
-        if not (0.004 <= area_ratio <= 0.45):
+        if not (0.002 <= area_ratio <= 0.60):
             continue
 
         # Score candidate by edge density and ideal Indian plate aspect (~4.0)

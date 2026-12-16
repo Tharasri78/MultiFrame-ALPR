@@ -71,21 +71,48 @@ class PaddleOCRAdapter(OCRAdapter):
     def __init__(self) -> None:
         from paddleocr import PaddleOCR
 
-        self._ocr = PaddleOCR(use_angle_cls=True, lang="en", show_log=False)
+        try:
+            # PaddleOCR 3.x API (disable mkldnn/oneDNN to avoid Windows PIR bug in Paddle 3.3)
+            self._ocr = PaddleOCR(
+                lang="en",
+                enable_mkldnn=False,
+                use_doc_orientation_classify=False,
+                use_doc_unwarping=False,
+                use_textline_orientation=False,
+            )
+            self._is_v3 = True
+        except TypeError:
+            # PaddleOCR 2.x fallback
+            self._ocr = PaddleOCR(use_angle_cls=True, lang="en", show_log=False)
+            self._is_v3 = False
 
     def recognize_plate(self, plate_bgr: np.ndarray) -> Tuple[str, float, List[CharacterPrediction]]:
-        result = self._ocr.ocr(plate_bgr, cls=True)
-        if not result or not result[0]:
-            return "", 0.0, []
-
         texts: List[str] = []
         confs: List[float] = []
-        for line in result[0]:
-            if isinstance(line, (list, tuple)) and len(line) >= 2:
-                rec = line[1]
-                if isinstance(rec, (list, tuple)) and len(rec) >= 2:
-                    texts.append(str(rec[0]))
-                    confs.append(float(rec[1]))
+
+        if self._is_v3 and hasattr(self._ocr, "predict"):
+            results = self._ocr.predict(plate_bgr)
+            if results:
+                for res in results:
+                    data = res.json if hasattr(res, "json") else res
+                    if isinstance(data, dict):
+                        rec_texts = data.get("res", data).get("rec_texts", [])
+                        rec_scores = data.get("res", data).get("rec_scores", [])
+                        for t, s in zip(rec_texts, rec_scores):
+                            texts.append(str(t))
+                            confs.append(float(s))
+        else:
+            result = self._ocr.ocr(plate_bgr, cls=True)
+            if result and result[0]:
+                for line in result[0]:
+                    if isinstance(line, (list, tuple)) and len(line) >= 2:
+                        rec = line[1]
+                        if isinstance(rec, (list, tuple)) and len(rec) >= 2:
+                            texts.append(str(rec[0]))
+                            confs.append(float(rec[1]))
+
+        if not texts:
+            return "", 0.0, []
 
         raw_text = "".join(texts).strip()
         norm_text = normalize_plate_text(raw_text)
